@@ -19,7 +19,7 @@ pkg_check_modules(GLEW REQUIRED glew)
 pkg_check_modules(ASSIMP REQUIRED assimp)
 pkg_check_modules(OpenAL REQUIRED openal)
 
-# Lua - tentar diferentes nomes
+# Lua
 pkg_check_modules(LUA lua5.3)
 if (NOT LUA_FOUND)
     pkg_check_modules(LUA lua5.4)
@@ -66,18 +66,16 @@ endif ()
 
 message(STATUS "GLM encontrado em: ${GLM_INCLUDE_DIR}")
 
-# stb_image
-include_directories(external)
-
-# Incluir todos os diretórios
+# Incluir diretórios
 include_directories(
+        ${CMAKE_SOURCE_DIR}/include          # Nossos headers
+        ${CMAKE_SOURCE_DIR}/external         # stb_image
         ${GLFW_INCLUDE_DIRS}
         ${GLEW_INCLUDE_DIRS}
         ${GLM_INCLUDE_DIR}
         ${ASSIMP_INCLUDE_DIRS}
         ${OpenAL_INCLUDE_DIRS}
         ${LUA_INCLUDE_DIRS}
-        include # Para encontrar os cabeçalhos do motor
 )
 
 # Diretórios de bibliotecas
@@ -92,10 +90,7 @@ link_directories(
 # Arquivos fonte
 file(GLOB_RECURSE SRC_FILES "src/*.cpp")
 
-add_executable(
-        ${PROJECT_NAME}
-        ${SRC_FILES}
-)
+add_executable(${PROJECT_NAME} ${SRC_FILES})
 
 # Para Windows, definir GLEW_STATIC
 target_compile_definitions(${PROJECT_NAME} PRIVATE GLEW_STATIC)
@@ -113,9 +108,10 @@ target_link_libraries(${PROJECT_NAME}
 # Copiar assets para a pasta de build
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:${PROJECT_NAME}>/assets)
+        ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:${PROJECT_NAME}>/assets
+)
 
-# Criar pasta de shaders no build
+# Copiar shaders
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${PROJECT_NAME}>/shaders
         COMMAND ${CMAKE_COMMAND} -E copy_directory

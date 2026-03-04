@@ -2,107 +2,45 @@
 #include <memory>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include "Core/Window.h"
 #include "Core/Input.h"
 #include "Events/EventManager.h"
 #include "Renderer/Shader.h"
 #include "Scene/Camera.h"
+#include "Renderer/Texture.h"
 
-// Usando o namespace para facilitar
 using namespace ProgressEngine;
 
 // Variáveis globais
-Camera g_Camera(glm::vec3(0.0f, 2.0f, 8.0f)); // Câmera mais alta para ver melhor
+Camera g_Camera(glm::vec3(0.0f, 2.0f, 5.0f));
 float g_DeltaTime = 0.0f;
 float g_LastFrame = 0.0f;
 bool g_ShowDebugInfo = true;
 
-// Função para processar eventos (pode ser expandida depois)
-void SetupEventCallbacks() {
-    auto &eventManager = EventManager::GetInstance();
+// Estrutura para um cubo texturizado
+struct TexturedCube {
+    GLuint VAO;
+    glm::vec3 position;
+    float rotation;
+    std::shared_ptr<Texture> texture;
+    glm::vec4 color;
 
-    // Exemplo de subscription a eventos (opcional)
-    eventManager.Subscribe<KeyPressedEvent>([](Event &e) {
-        KeyPressedEvent &keyEvent = static_cast<KeyPressedEvent &>(e);
-        if (keyEvent.GetKeyCode() == GLFW_KEY_F1) {
-            g_ShowDebugInfo = !g_ShowDebugInfo;
-            std::cout << "Debug info: " << (g_ShowDebugInfo ? "ON" : "OFF") << std::endl;
-        }
-    });
-}
+    ~TexturedCube() {
+        if (VAO)
+            glDeleteVertexArrays(1, &VAO);
+    }
+};
 
-// Função para configurar todas as ações de input
-void SetupInputActions() {
-    auto &input = Input::GetInstance();
+// Função para criar um cubo com coordenadas de textura
+TexturedCube CreateTexturedCube(std::shared_ptr<Texture> texture, glm::vec3 pos, glm::vec4 color = glm::vec4(1.0f)) {
+    TexturedCube cube;
+    cube.position = pos;
+    cube.rotation = 0.0f;
+    cube.texture = texture;
+    cube.color = color;
 
-    // === Ações de Movimento ===
-    InputAction moveForward("MoveForward");
-    moveForward.primaryKey = GLFW_KEY_W;
-    moveForward.secondaryKey = GLFW_KEY_UP;
-    input.RegisterAction(moveForward);
-
-    InputAction moveBackward("MoveBackward");
-    moveBackward.primaryKey = GLFW_KEY_S;
-    moveBackward.secondaryKey = GLFW_KEY_DOWN;
-    input.RegisterAction(moveBackward);
-
-    InputAction moveLeft("MoveLeft");
-    moveLeft.primaryKey = GLFW_KEY_A;
-    moveLeft.secondaryKey = GLFW_KEY_LEFT;
-    input.RegisterAction(moveLeft);
-
-    InputAction moveRight("MoveRight");
-    moveRight.primaryKey = GLFW_KEY_D;
-    moveRight.secondaryKey = GLFW_KEY_RIGHT;
-    input.RegisterAction(moveRight);
-
-    InputAction moveUp("MoveUp");
-    moveUp.primaryKey = GLFW_KEY_SPACE;
-    input.RegisterAction(moveUp);
-
-    InputAction moveDown("MoveDown");
-    moveDown.primaryKey = GLFW_KEY_LEFT_SHIFT;
-    input.RegisterAction(moveDown);
-
-    // === Ações de Ação ===
-    InputAction action("Action");
-    action.primaryKey = GLFW_KEY_E;
-    action.primaryMouse = GLFW_MOUSE_BUTTON_LEFT;
-    input.RegisterAction(action);
-
-    InputAction secondaryAction("SecondaryAction");
-    secondaryAction.primaryKey = GLFW_KEY_F;
-    secondaryAction.primaryMouse = GLFW_MOUSE_BUTTON_RIGHT;
-    input.RegisterAction(secondaryAction);
-
-    // === Ações de Menu ===
-    InputAction pause("Pause");
-    pause.primaryKey = GLFW_KEY_ESCAPE;
-    input.RegisterAction(pause);
-
-    InputAction debug("Debug");
-    debug.primaryKey = GLFW_KEY_F3;
-    input.RegisterAction(debug);
-
-    // === Axes (analógico) ===
-    InputAxis horizontal("Horizontal");
-    horizontal.negativeKey = GLFW_KEY_A;
-    horizontal.positiveKey = GLFW_KEY_D;
-    horizontal.sensitivity = 1.0f;
-    input.RegisterAxis(horizontal);
-
-    InputAxis vertical("Vertical");
-    vertical.negativeKey = GLFW_KEY_S;
-    vertical.positiveKey = GLFW_KEY_W;
-    vertical.sensitivity = 1.0f;
-    input.RegisterAxis(vertical);
-
-    std::cout << "✓ Input actions configured\n";
-}
-
-// Função para criar e configurar um cubo/textura (placeholder)
-GLuint CreateTestCube() {
-    // Vértices de um cubo com posição, texcoord e normal
+    // Vértices do cubo com posição (x,y,z), texcoord (u,v) e normal (x,y,z)
     float vertices[] = {
         // posição (x,y,z)        // texcoord  // normal (x,y,z)
         // Frente
@@ -151,12 +89,12 @@ GLuint CreateTestCube() {
         20, 21, 22, 22, 23, 20 // Base
     };
 
-    GLuint VAO, VBO, EBO;
-    glGenVertexArrays(1, &VAO);
+    GLuint VBO, EBO;
+    glGenVertexArrays(1, &cube.VAO);
     glGenBuffers(1, &VBO);
     glGenBuffers(1, &EBO);
 
-    glBindVertexArray(VAO);
+    glBindVertexArray(cube.VAO);
 
     glBindBuffer(GL_ARRAY_BUFFER, VBO);
     glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
@@ -176,117 +114,77 @@ GLuint CreateTestCube() {
     glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (void *) (5 * sizeof(float)));
     glEnableVertexAttribArray(2);
 
-    return VAO;
-}
-
-// Função para desenhar informações de debug
-void DrawDebugInfo(const Window &window, const Camera &camera, float deltaTime) {
-    if (!g_ShowDebugInfo) return;
-
-    // Por enquanto só imprime no console a cada 60 frames
-    static int frameCount = 0;
-    frameCount++;
-    if (frameCount % 60 == 0) {
-        system("cls"); // Limpa console no Windows
-        std::cout << "\n=== Progress Engine - Debug Info ===\n";
-        std::cout << "FPS: " << 1.0f / deltaTime << "\n";
-        std::cout << "DeltaTime: " << deltaTime << "s\n";
-        std::cout << "Window: " << window.GetWidth() << "x" << window.GetHeight() << "\n";
-        std::cout << "Camera Position: ("
-                << camera.GetPosition().x << ", "
-                << camera.GetPosition().y << ", "
-                << camera.GetPosition().z << ")\n";
-        std::cout << "Camera Yaw/Pitch: " << camera.GetYaw() << " / " << camera.GetPitch() << "\n";
-        std::cout << "FOV: " << camera.GetFOV() << "\n";
-        std::cout << "\n=== Input Actions ===\n";
-        std::cout << "Horizontal Axis: " << Input::GetInstance().GetAxis("Horizontal") << "\n";
-        std::cout << "Vertical Axis: " << Input::GetInstance().GetAxis("Vertical") << "\n";
-        std::cout << "Action: " << (Input::GetInstance().IsActionPressed("Action") ? "PRESSED" : "released") << "\n";
-        std::cout << "========================\n";
-    }
+    return cube;
 }
 
 int main() {
     std::cout << "========================================\n";
-    std::cout << "  Progress Engine - PS1/PS2 Style\n";
-    std::cout << "  Todos os sistemas implementados:\n";
-    std::cout << "  ✓ Window Manager\n";
-    std::cout << "  ✓ Input System\n";
-    std::cout << "  ✓ Event System\n";
-    std::cout << "  ✓ Shader System\n";
-    std::cout << "  ✓ Camera System\n";
+    std::cout << "  Progress Engine - Teste de Texturas\n";
     std::cout << "========================================\n";
 
     try {
         // 1. Configurar janela
         WindowProps props(
-            "Progress Engine - PS1/PS2 Style",
-            800,
-            700,
-            false
+            "Progress Engine - Texturas PS1 Style",
+            640, 480, false
         );
-        props.renderMode = RenderMode::PURE_PS1;
+        props.renderMode = RenderMode::PS2_ENHANCED;
         props.maxFPS = 60;
-        props.useNearestFiltering = true;
-        props.vsync = true;
+        props.useNearestFiltering = true; // Filtro pixelado PS1
 
         Window window(props);
-        std::cout << "✓ Window initialized\n";
 
         // 2. Inicializar Input
         Input::GetInstance().Initialize(window.GetNativeWindow());
-        Input::GetInstance().SetCursorMode(GLFW_CURSOR_DISABLED); // Capturar mouse
-        std::cout << "✓ Input system initialized\n";
+        Input::GetInstance().SetCursorMode(GLFW_CURSOR_DISABLED);
 
-        // 3. Configurar ações de input
-        SetupInputActions();
+        // 3. Configurar câmera
+        g_Camera.SetAspectRatio(640.0f / 480.0f);
+        g_Camera.SetMovementSpeed(3.0f);
 
-        // 4. Configurar callbacks de evento
-        SetupEventCallbacks();
-
-        // 5. Configurar câmera
-        g_Camera.SetAspectRatio(window.GetWidth() / window.GetHeight());
-        g_Camera.SetMovementSpeed(3.0f); // Velocidade estilo PS1
-        std::cout << "✓ Camera system initialized\n";
-
-        // 6. Carregar shaders
+        // 4. Carregar shader texturizado
         Shader shader("shaders/basic.vert", "shaders/basic.frag");
-        std::cout << "✓ Shader system initialized\n";
 
-        // 7. Criar geometria de teste
-        GLuint cubeVAO = CreateTestCube();
+        // 5. CRIAR E CARREGAR TEXTURAS
+        std::cout << "\n--- Carregando Texturas ---\n";
 
-        // Posições para múltiplos cubos (cena de teste)
-        glm::vec3 cubePositions[] = {
-            glm::vec3(0.0f, 0.0f, 0.0f),
-            glm::vec3(2.0f, 0.5f, -2.0f),
-            glm::vec3(-2.0f, 1.0f, -1.0f),
-            glm::vec3(1.5f, -0.2f, -3.0f),
-            glm::vec3(-1.8f, 0.3f, -2.5f),
-            glm::vec3(2.2f, 0.8f, 1.0f),
-            glm::vec3(-2.5f, 1.5f, 2.0f),
-            glm::vec3(0.0f, 1.0f, -4.0f)
-        };
+        // Textura brick.jpg (colocar em assets/textures/)
+        auto brickTex = TextureUtils::LoadPS1Texture("assets/textures/brick.jpg");
 
-        // Cores diferentes para cada cubo
-        glm::vec4 cubeColors[] = {
-            glm::vec4(0.8f, 0.2f, 0.2f, 1.0f), // Vermelho
-            glm::vec4(0.2f, 0.8f, 0.2f, 1.0f), // Verde
-            glm::vec4(0.2f, 0.2f, 0.8f, 1.0f), // Azul
-            glm::vec4(0.8f, 0.8f, 0.2f, 1.0f), // Amarelo
-            glm::vec4(0.8f, 0.2f, 0.8f, 1.0f), // Magenta
-            glm::vec4(0.2f, 0.8f, 0.8f, 1.0f), // Ciano
-            glm::vec4(0.5f, 0.3f, 0.1f, 1.0f), // Marrom
-            glm::vec4(0.7f, 0.7f, 0.7f, 1.0f) // Cinza
-        };
+        // Textura checkerboard (gerada proceduralmente)
+        auto checkerTex = TextureUtils::CreateCheckerboard(64, 8);
+
+        // Textura colorida
+        auto redTex = TextureUtils::CreateColorTexture(64, 64, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+        auto blueTex = TextureUtils::CreateColorTexture(64, 64, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+        auto greenTex = TextureUtils::CreateColorTexture(64, 64, glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+
+        // 6. CRIAR CUBOS COM DIFERENTES TEXTURAS
+        std::vector<TexturedCube> cubes;
+
+        // Cubo central com brick
+        cubes.push_back(CreateTexturedCube(brickTex, glm::vec3(0.0f, 0.0f, 0.0f)));
+
+        // Cubos ao redor com texturas coloridas
+        cubes.push_back(CreateTexturedCube(redTex, glm::vec3(2.0f, 0.5f, -1.0f)));
+        cubes.push_back(CreateTexturedCube(blueTex, glm::vec3(-2.0f, 0.5f, -1.0f)));
+        cubes.push_back(CreateTexturedCube(greenTex, glm::vec3(1.5f, -0.2f, -2.5f)));
+        cubes.push_back(CreateTexturedCube(checkerTex, glm::vec3(-1.8f, 0.3f, -2.5f)));
+        cubes.push_back(CreateTexturedCube(brickTex, glm::vec3(2.2f, 0.8f, 1.5f)));
+        cubes.push_back(CreateTexturedCube(checkerTex, glm::vec3(-2.2f, 0.8f, 1.5f)));
+
+        std::cout << "\n✓ " << cubes.size() << " cubos criados com texturas\n";
+
+        // Estatísticas das texturas
+        int texCount;
+        size_t texMemory;
+        TextureManager::GetInstance().GetStats(texCount, texMemory);
+        std::cout << "✓ " << texCount << " texturas carregadas (" << texMemory << " bytes)\n";
 
         std::cout << "\n=== CONTROLES ===\n";
-        std::cout << "WASD / Setas: Mover\n";
+        std::cout << "WASD: Mover câmera\n";
         std::cout << "Mouse: Olhar ao redor\n";
-        std::cout << "Espaço: Subir\n";
-        std::cout << "Shift: Descer\n";
-        std::cout << "E / Clique: Ação (teste)\n";
-        std::cout << "F3: Debug info\n";
+        std::cout << "F3: Toggle debug\n";
         std::cout << "ESC: Sair\n";
         std::cout << "==================\n";
 
@@ -297,51 +195,42 @@ int main() {
             g_DeltaTime = currentFrame - g_LastFrame;
             g_LastFrame = currentFrame;
 
-            // Processar input e eventos
+            // Processar input
             Input::GetInstance().Update();
             EventManager::GetInstance().ProcessEvents();
 
-            // Verificar pause (ESC)
-            if (Input::GetInstance().IsActionPressed("Pause")) {
-                glfwSetWindowShouldClose(window.GetNativeWindow(), true);
-            }
-
-            // Movimento da câmera usando ações
-            if (Input::GetInstance().IsActionPressed("MoveForward")) {
+            // Movimento da câmera
+            if (Input::GetInstance().IsKeyPressed(GLFW_KEY_W))
                 g_Camera.ProcessKeyboard(CameraMovement::FORWARD, g_DeltaTime);
-            }
-            if (Input::GetInstance().IsActionPressed("MoveBackward")) {
+            if (Input::GetInstance().IsKeyPressed(GLFW_KEY_S))
                 g_Camera.ProcessKeyboard(CameraMovement::BACKWARD, g_DeltaTime);
-            }
-            if (Input::GetInstance().IsActionPressed("MoveLeft")) {
+            if (Input::GetInstance().IsKeyPressed(GLFW_KEY_A))
                 g_Camera.ProcessKeyboard(CameraMovement::LEFT, g_DeltaTime);
-            }
-            if (Input::GetInstance().IsActionPressed("MoveRight")) {
+            if (Input::GetInstance().IsKeyPressed(GLFW_KEY_D))
                 g_Camera.ProcessKeyboard(CameraMovement::RIGHT, g_DeltaTime);
-            }
-            if (Input::GetInstance().IsActionPressed("MoveUp")) {
+            if (Input::GetInstance().IsKeyPressed(GLFW_KEY_SPACE))
                 g_Camera.ProcessKeyboard(CameraMovement::UP, g_DeltaTime);
-            }
-            if (Input::GetInstance().IsActionPressed("MoveDown")) {
+            if (Input::GetInstance().IsKeyPressed(GLFW_KEY_LEFT_SHIFT))
                 g_Camera.ProcessKeyboard(CameraMovement::DOWN, g_DeltaTime);
-            }
-
-            // Teste de ações just pressed
-            if (Input::GetInstance().IsActionJustPressed("Action")) {
-                std::cout << "⚡ Action triggered!\n";
-            }
-            if (Input::GetInstance().IsActionJustPressed("SecondaryAction")) {
-                std::cout << "⚡ Secondary action triggered!\n";
-            }
 
             // Mouse look
             glm::vec2 mouseDelta = Input::GetInstance().GetMouseDelta();
             g_Camera.ProcessMouseMovement(mouseDelta.x, -mouseDelta.y);
 
-            // Mouse scroll (zoom)
+            // Scroll para zoom
             glm::vec2 scroll = Input::GetInstance().GetMouseScroll();
             if (scroll.y != 0) {
                 g_Camera.ProcessMouseScroll(scroll.y);
+            }
+
+            // Toggle debug com F3
+            if (Input::GetInstance().IsKeyJustPressed(GLFW_KEY_F3)) {
+                g_ShowDebugInfo = !g_ShowDebugInfo;
+            }
+
+            // Sair com ESC
+            if (Input::GetInstance().IsKeyPressed(GLFW_KEY_ESCAPE)) {
+                break;
             }
 
             // Renderizar
@@ -352,43 +241,65 @@ int main() {
             shader.SetMat4("u_Projection", g_Camera.GetProjectionMatrix());
             shader.SetVec3("u_ViewPos", g_Camera.GetPosition());
 
-            // Iluminação (luz giratória para dar mais vida)
+            // Luz giratória para efeito dinâmico
             float time = glfwGetTime();
             glm::vec3 lightPos(sin(time) * 3.0f, 3.0f, cos(time) * 3.0f);
             shader.SetVec3("u_LightPos", lightPos);
             shader.SetVec3("u_LightColor", glm::vec3(1.0f, 1.0f, 1.0f));
 
-            // Desenhar múltiplos cubos
-            for (int i = 0; i < 8; i++) {
-                glm::mat4 model = glm::mat4(1.0f);
-                model = glm::translate(model, cubePositions[i]);
+            // Desenhar todos os cubos
+            for (auto &cube: cubes) {
+                // Atualizar rotação
+                cube.rotation += 20.0f * g_DeltaTime;
 
-                // Rotação diferente para cada cubo
-                float angle = 20.0f * i + time * 30.0f;
-                model = glm::rotate(model, glm::radians(angle), glm::vec3(0.5f, 1.0f, 0.3f));
+                glm::mat4 model = glm::mat4(1.0f);
+                model = glm::translate(model, cube.position);
+                model = glm::rotate(model, glm::radians(cube.rotation), glm::vec3(0.5f, 1.0f, 0.3f));
 
                 shader.SetMat4("u_Model", model);
-                shader.SetBool("u_UseTexture", false);
-                shader.SetVec4("u_Color", cubeColors[i]);
+                shader.SetBool("u_UseTexture", true);
+                shader.SetVec4("u_Color", cube.color);
 
-                glBindVertexArray(cubeVAO);
+                // Bind da textura do cubo
+                if (cube.texture) {
+                    cube.texture->Bind(0);
+                    shader.SetInt("u_Texture", 0);
+                }
+
+                glBindVertexArray(cube.VAO);
                 glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, 0);
             }
 
-            // Desenhar info de debug
-            DrawDebugInfo(window, g_Camera, g_DeltaTime);
+            // Debug info no console (a cada 60 frames)
+            static int frameCount = 0;
+            frameCount++;
+            if (g_ShowDebugInfo && frameCount % 60 == 0) {
+                system("cls"); // Limpa console no Windows
+                std::cout << "\n=== Progress Engine - Debug ===\n";
+                std::cout << "FPS: " << 1.0f / g_DeltaTime << "\n";
+                std::cout << "Câmera: ("
+                        << g_Camera.GetPosition().x << ", "
+                        << g_Camera.GetPosition().y << ", "
+                        << g_Camera.GetPosition().z << ")\n";
+                std::cout << "FOV: " << g_Camera.GetFOV() << "\n";
 
-            // Atualizar janela
+                int texCount;
+                size_t texMemory;
+                TextureManager::GetInstance().GetStats(texCount, texMemory);
+                std::cout << "Texturas: " << texCount << " (" << texMemory << " bytes)\n";
+                std::cout << "Cubos: " << cubes.size() << "\n";
+                std::cout << "===============================\n";
+            }
+
             window.OnUpdate();
         }
 
-        // Limpeza
-        glDeleteVertexArrays(1, &cubeVAO);
+        // Limpeza (os smart pointers liberam as texturas automaticamente)
+        std::cout << "\nFinalizando...\n";
     } catch (const std::exception &e) {
-        std::cerr << "\n❌ ERRO FATAL: " << e.what() << std::endl;
+        std::cerr << "\n❌ ERRO: " << e.what() << std::endl;
         return -1;
     }
 
-    std::cout << "\n✓ Programa finalizado com sucesso!\n";
     return 0;
 }
